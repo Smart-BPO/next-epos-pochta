@@ -10,6 +10,7 @@ import {
   fcargoGetPackage,
   fcargoListPackages,
   fcargoPackageTimeline,
+  fcargoTrackPackage,
 } from "@/lib/fcargo/client";
 import { toFcargoPhone } from "@/lib/fcargo/create-order";
 import { normalizeUzPhone } from "@/lib/fcargo/packages-store";
@@ -18,6 +19,7 @@ import { hasSupabaseAdminConfig } from "@/lib/supabase/env";
 import { fcargoStatusCopy } from "@/lib/tracking/fcargo-status";
 import type { TrackingEvent } from "@/lib/tracking/types";
 import { mapFcargoTrackEvent } from "@/lib/tracking/lookup";
+import { normalizeTrackingNumber } from "@/lib/tracking/types";
 
 export type AccountShipmentFilter = "all" | "active" | "done";
 
@@ -515,7 +517,7 @@ export async function getAccountShipment(
   tracking: string,
   locale: Locale,
 ): Promise<AccountShipmentDetail | null> {
-  const code = tracking.trim();
+  const code = normalizeTrackingNumber(tracking);
   if (!code) return null;
 
   // Prefer outbound list, then incoming (receiver) catalog.
@@ -530,7 +532,8 @@ export async function getAccountShipment(
     if (!listed.ok) continue;
     hit =
       listed.page.items.find(
-        (item) => item.trackingNumber.toUpperCase() === code.toUpperCase(),
+        (item) =>
+          normalizeTrackingNumber(item.trackingNumber) === code,
       ) ?? null;
     if (!hit && listed.page.lastPage > 1) {
       for (let p = 2; p <= Math.min(listed.page.lastPage, 5); p += 1) {
@@ -544,7 +547,7 @@ export async function getAccountShipment(
         hit =
           more.page.items.find(
             (item) =>
-              item.trackingNumber.toUpperCase() === code.toUpperCase(),
+              normalizeTrackingNumber(item.trackingNumber) === code,
           ) ?? null;
         if (hit) break;
       }
@@ -598,5 +601,40 @@ export async function getAccountShipment(
     }
   }
 
-  return { ...hit, timeline };
+  // CRM/catalog rows (and empty Client API timelines) still have public track history.
+  if (timeline.length === 0) {
+    const track = await fcargoTrackPackage(code);
+    if (track.ok && track.data && typeof track.data === "object") {
+      const data = track.data as Record<string, unknown>;
+      timeline = parseTimeline(
+        Array.isArray(data.timeline) ? data.timeline : [],
+        locale,
+      );
+      const st = asRecord(data.status);
+      const statusCode = pickString(st, ["code"]) || hit.statusCode;
+      const statusName =
+        pickString(st, ["name", "localized_name"]) || undefined;
+      const copy = fcargoStatusCopy(statusCode, locale, statusName);
+      if (timeline.length === 0) {
+        timeline = [
+          {
+            code: copy.stage,
+            label: copy.label,
+            location: pickString(data, ["current_branch"]) || undefined,
+          },
+        ];
+      }
+      hit = {
+        ...hit,
+        statusCode,
+        statusLabel: copy.label,
+        stage: copy.stage,
+        isTerminal: data.is_terminal === true || hit.isTerminal,
+        deliveredAt: pickString(data, ["delivered_at"]) || hit.deliveredAt,
+        hasTimeline: timeline.length > 0,
+      };
+    }
+  }
+
+  return { ...hit, timeline, hasTimeline: timeline.length > 0 };
 }
