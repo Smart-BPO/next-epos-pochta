@@ -13,6 +13,7 @@ import { cn } from "@/lib/cn";
 import { trackEvent } from "@/lib/analytics/events";
 import { lookupTracking } from "@/lib/tracking/client";
 import type { TrackingShipment } from "@/lib/tracking/types";
+import { normalizeTrackingNumber } from "@/lib/tracking/types";
 import {
   alertWarning,
   fieldLabel,
@@ -55,7 +56,8 @@ export function TrackingLookup({
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const queryNumber = params.get("number") ?? "";
+  const queryRaw = params.get("number") ?? "";
+  const queryNumber = normalizeTrackingNumber(queryRaw);
   const [number, setNumber] = useState(queryNumber);
   const [state, setState] = useState<UiState>(queryNumber ? "loading" : "idle");
   const [shipment, setShipment] = useState<TrackingShipment | null>(null);
@@ -84,7 +86,7 @@ export function TrackingLookup({
 
   /** `?number=` drives the lookup; same number (or empty) is looked up directly. */
   function runLookup(raw: string) {
-    const trimmed = raw.trim();
+    const trimmed = normalizeTrackingNumber(raw);
     trackEvent("track_search_submit");
     if (trimmed && trimmed !== queryNumber) {
       router.replace(`${pathname}?number=${encodeURIComponent(trimmed)}`, {
@@ -106,6 +108,15 @@ export function TrackingLookup({
     setShipment(null);
     setState(queryNumber ? "loading" : "idle");
   }
+
+  // Clean mangled URLs like `?number=PKG…/` so the address bar matches the code.
+  useEffect(() => {
+    if (!queryRaw || queryRaw === queryNumber) return;
+    if (!queryNumber) return;
+    router.replace(`${pathname}?number=${encodeURIComponent(queryNumber)}`, {
+      scroll: false,
+    });
+  }, [queryRaw, queryNumber, pathname, router]);
 
   useEffect(() => {
     if (!queryNumber) return;

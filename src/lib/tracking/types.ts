@@ -38,11 +38,20 @@ export interface TrackingLookupResult {
 }
 
 export function isValidTrackingNumber(value: string): boolean {
-  const normalized = value.trim().toUpperCase();
+  const normalized = normalizeTrackingNumber(value);
   // FCargo `PKG…` codes and pre-printed barcodes (≤128, alnum + dash).
   return /^[A-Z0-9-]{6,64}$/.test(normalized);
 }
 
+/**
+ * Strip copy/paste and URL noise (spaces, trailing `/` from `?number=PKG…/`,
+ * accidental `/?…` fragments). Keeps the first contiguous PKG-style token.
+ */
 export function normalizeTrackingNumber(value: string): string {
-  return value.trim().toUpperCase().replace(/\s+/g, "");
+  const cleaned = value.trim().toUpperCase().replace(/\s+/g, "");
+  const token = cleaned.match(/[A-Z0-9-]{6,64}/);
+  if (token) return token[0];
+  return cleaned
+    .replace(/^[^A-Z0-9]+/, "")
+    .replace(/[^A-Z0-9-]+$/g, "");
 }
