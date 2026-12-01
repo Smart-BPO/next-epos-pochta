@@ -22,6 +22,7 @@
 .DS_Store
 *.pem
 .firecrawl/
+.cursor/
 
 # debug
 npm-debug.log*
@@ -45,3 +46,6 @@ supabase/.temp/
 
 # local operational backups (fcargo-reset)
 /backups/
+
+# local secrets / scratch
+tmp/

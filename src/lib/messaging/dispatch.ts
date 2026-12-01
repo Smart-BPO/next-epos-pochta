@@ -261,10 +261,11 @@ export async function dispatchNotification(
 
   // Telegram (staff lead style)
   if (rule.channels.telegram) {
-    if (!hasTelegramBotToken()) {
+    if (!(await hasTelegramBotToken())) {
       sent.push({ channel: "telegram", ok: false, error: "no_bot_token" });
     } else {
-      const chatId = input.to?.telegramChatId || getTelegramChatId();
+      const chatId =
+        input.to?.telegramChatId || (await getTelegramChatId());
       if (!chatId) {
         sent.push({ channel: "telegram", ok: false, error: "no_chat_id" });
       } else {

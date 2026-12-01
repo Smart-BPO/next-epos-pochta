@@ -65,17 +65,16 @@ function unauthorized() {
   return NextResponse.json({ ok: false }, { status: 401 });
 }
 
-function isAllowedNotifyChat(chatId: number | string): boolean {
-  const allowed = getTelegramChatId();
+async function isAllowedNotifyChat(chatId: number | string): Promise<boolean> {
+  const allowed = await getTelegramChatId();
   if (!allowed) return false;
   return String(chatId) === String(allowed);
 }
 
-function webAppUrl(locale: BotLocale) {
-  const base = defaultTelegramWebAppUrl("https://epos-pochta.uz").replace(
-    /\/?$/,
-    "/",
-  );
+async function webAppUrl(locale: BotLocale) {
+  const base = (
+    await defaultTelegramWebAppUrl("https://epos-pochta.uz")
+  ).replace(/\/?$/, "/");
   return `${base}?lang=${locale}`;
 }
 
@@ -129,7 +128,7 @@ async function handleLeadCallback(
   const messageId = query.message?.message_id;
   const data = query.data ?? "";
 
-  if (chatId == null || !isAllowedNotifyChat(chatId)) {
+  if (chatId == null || !(await isAllowedNotifyChat(chatId))) {
     await answerCallbackQuery({
       callbackQueryId: query.id,
       text: "Чат не авторизован",
@@ -330,7 +329,7 @@ async function handleContactMessage(
     return;
   }
 
-  const appUrl = webAppUrl(locale);
+  const appUrl = await webAppUrl(locale);
   await sendMessage({
     chatId,
     text: copy.contactThanks(firstName, phone),
@@ -353,14 +352,14 @@ async function handleContactMessage(
  * Register via Dashboard → Settings → Telegram.
  */
 export async function POST(request: Request) {
-  if (!hasTelegramBotToken()) {
+  if (!(await hasTelegramBotToken())) {
     return NextResponse.json(
       { ok: false, error: "bot_not_configured" },
       { status: 503 },
     );
   }
 
-  const expectedSecret = getTelegramWebhookSecret();
+  const expectedSecret = await getTelegramWebhookSecret();
   if (expectedSecret) {
     const provided =
       request.headers.get("x-telegram-bot-api-secret-token") ?? "";
@@ -456,7 +455,7 @@ export async function GET() {
   return NextResponse.json({
     ok: true,
     service: "telegram-webhook",
-    configured: hasTelegramBotToken(),
-    notifyChatConfigured: Boolean(getTelegramChatId()),
+    configured: await hasTelegramBotToken(),
+    notifyChatConfigured: Boolean(await getTelegramChatId()),
   });
 }

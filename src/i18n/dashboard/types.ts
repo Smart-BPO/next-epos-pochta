@@ -536,6 +536,17 @@ export type DashCopy = {
     secretMissing: string;
     notSet: string;
     needTokenHint: string;
+    secretsTitle: string;
+    secretsLead: string;
+    secretsSave: string;
+    secretsSaving: string;
+    masterKeyMissing: string;
+    enabledLabel: string;
+    tokenPlaceholderNew: string;
+    tokenPlaceholderKeep: string;
+    secretPlaceholderNew: string;
+    secretPlaceholderKeep: string;
+    chatPlaceholder: string;
     menuTitle: string;
     menuLead: string;
     webappUrl: string;

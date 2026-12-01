@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getTelegramRuntimeConfig } from "@/lib/telegram/settings";
 import { verifyTelegramWebAppInitData } from "@/lib/webapp/telegram-init-data";
 
 export type VerifiedWebAppUser = {
@@ -7,11 +8,12 @@ export type VerifiedWebAppUser = {
 };
 
 /** Require valid Telegram WebApp initData; returns 401 response on failure. */
-export function requireWebAppInitData(
+export async function requireWebAppInitData(
   initData: unknown,
-): VerifiedWebAppUser | NextResponse {
+): Promise<VerifiedWebAppUser | NextResponse> {
   const raw = typeof initData === "string" ? initData : "";
-  const botToken = (process.env.TELEGRAM_BOT_TOKEN ?? "").trim();
+  const cfg = await getTelegramRuntimeConfig();
+  const botToken = (cfg?.botToken ?? "").trim();
   if (!raw || !botToken) {
     return NextResponse.json({ error: "telegram_required" }, { status: 401 });
   }

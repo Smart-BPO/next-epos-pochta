@@ -11,12 +11,16 @@ import {
   getMe,
   getTelegramChatId,
   getTelegramWebhookSecret,
-  getWebhookInfo,
   hasTelegramBotToken,
   sendMessage,
   setWebAppMenuButton,
   setWebhook,
 } from "@/lib/telegram/bot";
+import {
+  getTelegramSettingsView,
+  markTelegramTest,
+  saveTelegramSettings,
+} from "@/lib/telegram/settings";
 import { getCanonicalSiteUrl } from "@/utils/seo/indexing";
 
 export type TelegramActionState = {
@@ -47,6 +51,53 @@ function revalidateTelegramSettings() {
   revalidatePath("/dashboard/settings/");
 }
 
+export async function saveTelegramSecretsAction(
+  _prev: TelegramActionState | null,
+  formData: FormData,
+): Promise<TelegramActionState> {
+  try {
+    await requireTelegramAdmin({ ownerOnly: true });
+  } catch {
+    return { ok: false, error: "Секреты меняет только владелец" };
+  }
+
+  const view = await getTelegramSettingsView();
+  if (!view.masterKeyOk) {
+    return {
+      ok: false,
+      error: "Задайте MESSAGING_SECRETS_KEY на сервере (ключ шифрования CMS).",
+    };
+  }
+
+  const enabled = formData.get("enabled") === "on";
+  const notifyChatId = String(formData.get("notify_chat_id") ?? "").trim();
+  const webappUrl = String(formData.get("webapp_url") ?? "").trim();
+  const botToken = String(formData.get("bot_token") ?? "").trim();
+  const webhookSecret = String(formData.get("webhook_secret") ?? "").trim();
+
+  if (!view.hasBotToken && !botToken) {
+    return { ok: false, error: "Укажите токен бота" };
+  }
+
+  try {
+    await saveTelegramSettings({
+      enabled,
+      notifyChatId,
+      webappUrl,
+      botToken: botToken || null,
+      webhookSecret: webhookSecret || null,
+    });
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : "save_failed",
+    };
+  }
+
+  revalidateTelegramSettings();
+  return { ok: true, message: "Сохранено в CMS" };
+}
+
 export async function setTelegramWebhookAction(
   _prev: TelegramActionState | null,
   formData: FormData,
@@ -56,15 +107,15 @@ export async function setTelegramWebhookAction(
   } catch {
     return { ok: false, error: "Подключение меняет только владелец" };
   }
-  if (!hasTelegramBotToken()) {
-    return { ok: false, error: "На сервере не задан токен бота" };
+  if (!(await hasTelegramBotToken())) {
+    return { ok: false, error: "Токен бота не задан в CMS" };
   }
 
   const customUrl = String(formData.get("webhook_url") ?? "").trim();
   const dropPending = formData.get("drop_pending") === "on";
   const origin = await resolveSiteOrigin();
   const url = customUrl || defaultTelegramWebhookUrl(origin);
-  const secret = getTelegramWebhookSecret();
+  const secret = await getTelegramWebhookSecret();
 
   const result = await setWebhook({
     url,
@@ -80,7 +131,7 @@ export async function setTelegramWebhookAction(
     ok: true,
     message: secret
       ? `Подключено: ${url}`
-      : `Подключено: ${url}. Задайте секрет подключения на сервере.`,
+      : `Подключено: ${url}. Задайте секрет подключения в CMS.`,
   };
 }
 
@@ -93,8 +144,8 @@ export async function deleteTelegramWebhookAction(
   } catch {
     return { ok: false, error: "Отключение меняет только владелец" };
   }
-  if (!hasTelegramBotToken()) {
-    return { ok: false, error: "На сервере не задан токен бота" };
+  if (!(await hasTelegramBotToken())) {
+    return { ok: false, error: "Токен бота не задан в CMS" };
   }
 
   const result = await deleteWebhook(true);
@@ -111,7 +162,7 @@ export async function refreshTelegramWebhookAction(
 ): Promise<TelegramActionState> {
   await requireTelegramAdmin();
   revalidateTelegramSettings();
-  const info = await getWebhookInfo();
+  const info = await getWebhookInfoSafe();
   if (!info.ok) {
     return { ok: false, error: info.description };
   }
@@ -123,19 +174,25 @@ export async function refreshTelegramWebhookAction(
   };
 }
 
+async function getWebhookInfoSafe() {
+  const { getWebhookInfo } = await import("@/lib/telegram/bot");
+  return getWebhookInfo();
+}
+
 export async function sendTelegramTestAction(
   _prev: TelegramActionState | null,
   _formData: FormData,
 ): Promise<TelegramActionState> {
   await requireTelegramAdmin();
-  if (!hasTelegramBotToken()) {
-    return { ok: false, error: "На сервере не задан токен бота" };
+  if (!(await hasTelegramBotToken())) {
+    return { ok: false, error: "Токен бота не задан в CMS" };
   }
-  const chatId = getTelegramChatId();
+  const chatId = await getTelegramChatId();
   if (!chatId) {
     return {
       ok: false,
-      error: "Чат для уведомлений не задан. Напишите боту /id и укажите номер чата на сервере.",
+      error:
+        "Чат для уведомлений не задан. Напишите боту /id и сохраните номер в CMS.",
     };
   }
 
@@ -145,6 +202,7 @@ export async function sendTelegramTestAction(
     chatId,
     text: `EPOS: проверка из панели (@${botName})\n${new Date().toISOString()}`,
   });
+  await markTelegramTest(result.ok, result.ok ? undefined : result.description);
   if (!result.ok) {
     return { ok: false, error: result.description };
   }
@@ -160,14 +218,14 @@ export async function setTelegramWebAppMenuAction(
   } catch {
     return { ok: false, error: "Кнопку меняет только владелец" };
   }
-  if (!hasTelegramBotToken()) {
-    return { ok: false, error: "На сервере не задан токен бота" };
+  if (!(await hasTelegramBotToken())) {
+    return { ok: false, error: "Токен бота не задан в CMS" };
   }
 
   const origin = await resolveSiteOrigin();
   const customUrl = String(formData.get("webapp_url") ?? "").trim();
   const text = String(formData.get("button_text") ?? "EPOS").trim() || "EPOS";
-  const url = customUrl || defaultTelegramWebAppUrl(origin);
+  const url = customUrl || (await defaultTelegramWebAppUrl(origin));
 
   const result = await setWebAppMenuButton({ url, text });
   revalidateTelegramSettings();

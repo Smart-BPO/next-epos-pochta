@@ -37,7 +37,7 @@ export async function resolveAccountCaller(
 ): Promise<ResolvedAccount> {
   const initData = body?.initData;
   if (typeof initData === "string" && initData.trim()) {
-    const auth = requireWebAppInitData(initData);
+    const auth = await requireWebAppInitData(initData);
     if (isNextResponse(auth)) return { ok: false, response: auth };
     const subject: AccountSubject = {
       type: "telegram",

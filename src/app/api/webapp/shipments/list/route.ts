@@ -11,7 +11,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
 
-  const auth = requireWebAppInitData(body.initData);
+  const auth = await requireWebAppInitData(body.initData);
   if (isNextResponse(auth)) return auth;
 
   if (!hasSupabaseAdminConfig()) {

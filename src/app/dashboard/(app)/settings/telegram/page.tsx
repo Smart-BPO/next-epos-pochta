@@ -10,11 +10,10 @@ import {
   defaultTelegramWebAppUrl,
   getChatMenuButton,
   getMe,
-  getTelegramChatId,
-  getTelegramWebhookSecret,
   getWebhookInfo,
   hasTelegramBotToken,
 } from "@/lib/telegram/bot";
+import { getTelegramSettingsView } from "@/lib/telegram/settings";
 import { getCanonicalSiteUrl } from "@/utils/seo/indexing";
 import {
   dashBadgeBase,
@@ -72,12 +71,13 @@ export default async function DashboardTelegramSettingsPage() {
   const { t } = await getDashT();
   const tg = t.telegram;
 
-  const tokenOk = hasTelegramBotToken();
-  const chatId = getTelegramChatId();
-  const secretOk = Boolean(getTelegramWebhookSecret());
+  const settings = await getTelegramSettingsView();
+  const tokenOk = await hasTelegramBotToken();
+  const chatId = settings.notifyChatId;
+  const secretOk = settings.hasWebhookSecret;
   const origin = await siteOriginFromRequest();
   const suggestedUrl = defaultTelegramWebhookUrl(origin);
-  const suggestedWebAppUrl = defaultTelegramWebAppUrl(
+  const suggestedWebAppUrl = await defaultTelegramWebAppUrl(
     origin.includes("localhost") ? "https://epos-pochta.uz" : origin,
   );
   const isOwner = admin.role === "owner";
@@ -207,11 +207,12 @@ export default async function DashboardTelegramSettingsPage() {
         </dl>
       </section>
 
-      {tokenOk && canMutate(admin.role, "settings") ? (
+      {canMutate(admin.role, "settings") ? (
         <TelegramWebhookForms
           defaultWebhookUrl={suggestedUrl}
           defaultWebAppUrl={suggestedWebAppUrl}
           isOwner={isOwner}
+          settings={settings}
         />
       ) : (
         <p className={cn(dashCardPad, "max-w-3xl text-sm text-black/55")}>

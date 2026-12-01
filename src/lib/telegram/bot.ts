@@ -1,13 +1,15 @@
 /**
  * Telegram Bot API helpers (server-only).
- * Token stays in env — never expose to the browser.
+ * Token / chat / webhook secret resolve from CMS first (env fallback).
+ * Never expose secrets to the browser.
  */
 import "server-only";
+
+import { getTelegramRuntimeConfig } from "@/lib/telegram/settings";
 
 export type TelegramApiResult<T> =
   | { ok: true; result: T }
   | { ok: false; description: string; errorCode?: number };
-
 export type TelegramWebhookInfo = {
   url: string;
   has_custom_certificate: boolean;
@@ -31,20 +33,23 @@ export type TelegramBotUser = {
   has_main_web_app?: boolean;
 };
 
-function botToken(): string {
-  return (process.env.TELEGRAM_BOT_TOKEN ?? "").trim();
+async function botToken(): Promise<string> {
+  const cfg = await getTelegramRuntimeConfig();
+  return (cfg?.botToken ?? "").trim();
 }
 
-export function hasTelegramBotToken(): boolean {
-  return Boolean(botToken());
+export async function hasTelegramBotToken(): Promise<boolean> {
+  return Boolean(await botToken());
 }
 
-export function getTelegramChatId(): string {
-  return (process.env.TELEGRAM_CHAT_ID ?? "").trim();
+export async function getTelegramChatId(): Promise<string> {
+  const cfg = await getTelegramRuntimeConfig();
+  return (cfg?.notifyChatId ?? "").trim();
 }
 
-export function getTelegramWebhookSecret(): string {
-  return (process.env.TELEGRAM_WEBHOOK_SECRET ?? "").trim();
+export async function getTelegramWebhookSecret(): Promise<string> {
+  const cfg = await getTelegramRuntimeConfig();
+  return (cfg?.webhookSecret ?? "").trim();
 }
 
 export function defaultTelegramWebhookUrl(siteOrigin: string): string {
@@ -52,26 +57,26 @@ export function defaultTelegramWebhookUrl(siteOrigin: string): string {
   return `${base}/api/telegram/webhook/`;
 }
 
-/** Public Mini App URL (HTTPS). Override with TELEGRAM_WEBAPP_URL if needed. */
-export function defaultTelegramWebAppUrl(siteOrigin?: string): string {
-  const fromEnv = env("TELEGRAM_WEBAPP_URL");
+/** Public Mini App URL (HTTPS). CMS webapp_url / TELEGRAM_WEBAPP_URL override. */
+export async function defaultTelegramWebAppUrl(
+  siteOrigin?: string,
+): Promise<string> {
+  const cfg = await getTelegramRuntimeConfig();
+  const fromCms = (cfg?.webappUrl ?? "").trim();
+  if (fromCms) return fromCms.replace(/\/?$/, "/");
+  const fromEnv = (process.env.TELEGRAM_WEBAPP_URL ?? "").trim();
   if (fromEnv) return fromEnv.replace(/\/?$/, "/");
-  // Live production host (epos-pochta.uz).
   const base = (siteOrigin || "https://epos-pochta.uz").replace(/\/+$/, "");
   return `${base}/webapp/`;
-}
-
-function env(name: string): string {
-  return (process.env[name] ?? "").trim();
 }
 
 async function callTelegramApi<T>(
   method: string,
   body?: Record<string, unknown>,
 ): Promise<TelegramApiResult<T>> {
-  const token = botToken();
+  const token = await botToken();
   if (!token) {
-    return { ok: false, description: "TELEGRAM_BOT_TOKEN не задан" };
+    return { ok: false, description: "Токен Telegram-бота не задан (CMS)" };
   }
 
   try {
@@ -208,13 +213,14 @@ export function setChatMenuButton(params: {
   return callTelegramApi<true>("setChatMenuButton", body);
 }
 
-export function setWebAppMenuButton(params?: {
+export async function setWebAppMenuButton(params?: {
   url?: string;
   text?: string;
   siteOrigin?: string;
   chatId?: string | number;
 }) {
-  const url = params?.url || defaultTelegramWebAppUrl(params?.siteOrigin);
+  const url =
+    params?.url || (await defaultTelegramWebAppUrl(params?.siteOrigin));
   const text = (params?.text || "EPOS").slice(0, 16);
   return setChatMenuButton({
     chatId: params?.chatId,
@@ -336,7 +342,7 @@ export async function resolveTelegramProfilePhotoUrl(
   if (!best?.file_id) return null;
   const file = await getFile(best.file_id);
   if (!file.ok || !file.result.file_path) return null;
-  const token = botToken();
+  const token = await botToken();
   if (!token) return null;
   return `https://api.telegram.org/file/bot${token}/${file.result.file_path}`;
 }

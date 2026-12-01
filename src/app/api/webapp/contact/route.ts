@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
 
-  const auth = requireWebAppInitData(body.initData);
+  const auth = await requireWebAppInitData(body.initData);
   if (isNextResponse(auth)) return auth;
 
   const phone = normalizePhone(body.phone ?? "");
@@ -55,11 +55,13 @@ export async function POST(request: Request) {
   const locale = isLocale(body.locale) ? body.locale : "uz";
   // Phone counts as Telegram-verified only with a signed contact response;
   // the bot webhook also upgrades the source when the contact reaches the bot.
+  const { getTelegramRuntimeConfig } = await import("@/lib/telegram/settings");
+  const tgCfg = await getTelegramRuntimeConfig();
   const signedPhone =
     body.source === "telegram_contact" && typeof body.contactResponse === "string"
       ? verifyTelegramContactResponse(
           body.contactResponse,
-          (process.env.TELEGRAM_BOT_TOKEN ?? "").trim(),
+          (tgCfg?.botToken ?? "").trim(),
           auth.userId,
         )
       : null;
